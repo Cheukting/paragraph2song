@@ -1,0 +1,106 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#fff8ed" />
+    <title>Paragraph → Song</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="{% static 'style.css' %}" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar">
+        <a class="wordmark" href="/" aria-label="Paragraph to Song home"><span class="brand-note">♫</span> little song lab</a>
+        <span class="made-with"><span class="status-dot"></span> Powered by ElevenLabs</span>
+      </header>
+
+      <main>
+        <section class="hero" aria-labelledby="page-title">
+          <div class="hero-copy">
+            <div class="eyebrow"><span>YOUR WORDS, WITH A BEAT</span><span class="eyebrow-sparkle">✳</span></div>
+            <h1 id="page-title">A paragraph<br />walks into a <span>song.</span></h1>
+            <p class="hero-description">That story about your dog? Your grocery list? The text you never sent? Give it a tune and see what happens.</p>
+            <div class="floating-note note-one" aria-hidden="true">♪</div>
+            <div class="floating-note note-two" aria-hidden="true">♫</div>
+          </div>
+
+          <section class="composer-card" aria-label="Song creator">
+            <div class="card-heading">
+              <div class="card-icon" aria-hidden="true">✍️</div>
+              <div><h2>Start with your words</h2><p>We’ll turn them into the lyrics.</p></div>
+            </div>
+            <form id="song-form" method="post" action="/">
+              {% csrf_token %}
+              <label for="lyrics">Your paragraph</label>
+              <div class="textarea-wrap">
+                <textarea id="lyrics" name="lyrics" maxlength="2000" placeholder="The tiny orange cat sat on my keyboard, like she had a very important email to send. Outside, the rain tapped a little rhythm on the window..." required>{{ lyrics }}</textarea>
+                <span class="character-count">Up to 2000 characters</span>
+              </div>
+              <div class="choices">
+                <div class="field-group">
+                  <label for="genre">Pick a sound</label>
+                  <select id="genre" name="genre">
+                    <option value="pop" {% if genre == "pop" %}selected{% endif %}>🍬 Catchy pop</option>
+                    <option value="indie" {% if genre == "indie" %}selected{% endif %}>🌿 Indie folk</option>
+                    <option value="rock" {% if genre == "rock" %}selected{% endif %}>⚡ Energetic rock</option>
+                    <option value="jazz" {% if genre == "jazz" %}selected{% endif %}>🥃 Smooth jazz</option>
+                    <option value="synthwave" {% if genre == "synthwave" %}selected{% endif %}>🌌 Dreamy synthwave</option>
+                    <option value="lo-fi" {% if genre == "lo-fi" %}selected{% endif %}>☁️ Laid-back lo-fi</option>
+                    <option value="country" {% if genre == "country" %}selected{% endif %}>🤠 Acoustic country</option>
+                    <option value="disco" {% if genre == "disco" %}selected{% endif %}>🪩 Playful disco</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label for="mood">Set the mood</label>
+                  <select id="mood" name="mood">
+                    <option value="happy" {% if mood == "happy" %}selected{% endif %}>🌞 Joyful</option>
+                    <option value="chill" {% if mood == "chill" %}selected{% endif %}>🫧 Chill</option>
+                    <option value="dramatic" {% if mood == "dramatic" %}selected{% endif %}>🎬 Dramatic</option>
+                    <option value="silly" {% if mood == "silly" %}selected{% endif %}>🤪 Silly</option>
+                  </select>
+                </div>
+              </div>
+              <button id="submit-button" class="create-button" type="submit"><span>Make my song</span><span class="button-icon" aria-hidden="true">♫</span></button>
+            </form>
+            <p class="tiny-note"><span aria-hidden="true">✦</span> Your words become the lyrics. The melody is a surprise.</p>
+          </section>
+        </section>
+
+        {% if song_url %}
+        <section id="result-panel" class="result-card" aria-live="polite">
+          <div class="result-art" aria-hidden="true"><div class="vinyl"><div class="vinyl-center">♫</div></div><span class="result-sparkle">✦</span></div>
+          <div class="result-content">
+            <div class="result-kicker">FRESH FROM THE SONG LAB</div>
+            <h2>Your words have a melody!</h2>
+            <audio controls src="{{ song_url }}">Your browser does not support audio playback.</audio>
+            <h3 class="lyrics-heading">Your lyrics</h3>
+            <p class="song-lyrics">{{ song_lyrics }}</p>
+            <a class="download-link" href="{{ song_url }}?download=1">↓ Download your song</a>
+          </div>
+        </section>
+        {% endif %}
+
+        {% if error %}
+        <section id="error-panel" class="error-panel" role="alert">
+          <span aria-hidden="true">🪇</span><p>{{ error }}</p>
+        </section>
+        {% endif %}
+
+        <section class="how-it-works" aria-label="How it works">
+          <div class="how-title"><span>VERY SCIENTIFIC PROCESS</span><span>✿</span></div>
+          <div class="steps">
+            <div class="step"><span class="step-number">01</span><div><h3>Paste a paragraph</h3><p>Any words. Really. Try not to overthink it.</p></div></div>
+            <div class="step"><span class="step-number">02</span><div><h3>Pick your vibe</h3><p>From lo-fi daydream to full disco ball.</p></div></div>
+            <div class="step"><span class="step-number">03</span><div><h3>Press play</h3><p>Hear your words in a brand-new song.</p></div></div>
+          </div>
+        </section>
+      </main>
+
+      <footer><span>Made for the words that deserve a chorus.</span><span>Be nice to your ears <span aria-hidden="true">♡</span></span></footer>
+    </div>
+  </body>
+</html>
