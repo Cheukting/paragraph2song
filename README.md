@@ -20,10 +20,10 @@ Here’s the app and a song made from the Zen of Python:
 1. Create an API key with access to ElevenLabs music generation.
 2. Set it in your shell and launch the app:
 
-   ```sh
-   export ELEVENLABS_API_KEY="your-api-key"
-   uv run eleven
-   ```
+```sh
+export ELEVENLABS_API_KEY="your-api-key"
+uv run eleven
+```
 
 3. Open <http://127.0.0.1:8000>.
 
