@@ -2,11 +2,12 @@ import json
 import os
 import unittest
 import uuid
-from io import BytesIO
-from urllib.error import HTTPError, URLError
 from unittest.mock import patch
 
 import django
+import httpx
+from elevenlabs.client import ElevenLabs
+from elevenlabs.core.api_error import ApiError
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "eleven.settings")
 django.setup()
@@ -17,21 +18,6 @@ from django.urls import reverse
 
 from eleven import SongGenerationError, build_composition_plan, generate_song, main
 from eleven.views import MAX_FORM_BYTES, home
-
-
-class FakeResponse:
-    def __init__(self, audio=b"fake mp3 data", content_type="audio/mpeg; charset=binary"):
-        self.audio = audio
-        self.headers = {"Content-Type": content_type}
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        return None
-
-    def read(self):
-        return self.audio
 
 
 class SongPlanTests(unittest.TestCase):
@@ -64,64 +50,81 @@ class SongPlanTests(unittest.TestCase):
             build_composition_plan("A small song.", "pop", None)
 
     def test_requires_api_key(self):
-        with patch.dict(os.environ, {}, clear=True), patch("eleven.urlopen") as mocked_urlopen:
+        with patch.dict(os.environ, {}, clear=True), patch("eleven.ElevenLabs") as mocked_client:
             with self.assertRaisesRegex(SongGenerationError, "ELEVENLABS_API_KEY") as error:
                 generate_song("A small song.", "pop", "happy")
 
         self.assertEqual(error.exception.status, 503)
-        mocked_urlopen.assert_not_called()
+        mocked_client.assert_not_called()
 
     def test_posts_composition_plan_and_returns_audio(self):
-        with patch("eleven.urlopen", return_value=FakeResponse()) as mocked_urlopen:
+        with patch("eleven.ElevenLabs") as mocked_client:
+            mocked_client.return_value.music.stream.return_value = iter((b"fake mp3 ", b"data"))
             audio, content_type = generate_song("A small song.", "disco", "silly", api_key="test-key")
 
-        request = mocked_urlopen.call_args.args[0]
-        body = json.loads(request.data)
-        self.assertEqual(request.get_header("Xi-api-key"), "test-key")
-        self.assertIn("/v1/music/stream", request.full_url)
-        self.assertEqual(body["model_id"], "music_v2_5")
-        self.assertEqual(body["composition_plan"]["chunks"][0]["text"], "[Verse 1]\nA small song.")
+        mocked_client.assert_called_once_with(api_key="test-key")
+        request = mocked_client.return_value.music.stream.call_args.kwargs
+        self.assertEqual(request["composition_plan"]["chunks"][0]["text"], "[Verse 1]\nA small song.")
+        self.assertEqual(request["model_id"], "music_v2_5")
+        self.assertEqual(request["output_format"], "mp3_44100_128")
+        self.assertEqual(request["request_options"], {"timeout_in_seconds": 300})
+        self.assertEqual(audio, b"fake mp3 data")
+        self.assertEqual(content_type, "audio/mpeg")
+
+    def test_sdk_sends_plan_to_music_stream_endpoint(self):
+        requests = []
+
+        def respond(request):
+            requests.append(request)
+            return httpx.Response(200, content=b"fake mp3 data", headers={"content-type": "audio/mpeg"})
+
+        with httpx.Client(transport=httpx.MockTransport(respond)) as http_client:
+            sdk_client = ElevenLabs(api_key="test-key", httpx_client=http_client)
+            with patch("eleven.ElevenLabs", return_value=sdk_client):
+                audio, content_type = generate_song("A small song.", "pop", "happy", api_key="test-key")
+
+        request = requests[0]
+        self.assertEqual(request.url.path, "/v1/music/stream")
+        self.assertEqual(request.url.params["output_format"], "mp3_44100_128")
+        self.assertEqual(request.headers["xi-api-key"], "test-key")
+        self.assertEqual(json.loads(request.content)["composition_plan"]["chunks"][0]["text"], "[Verse 1]\nA small song.")
         self.assertEqual(audio, b"fake mp3 data")
         self.assertEqual(content_type, "audio/mpeg")
 
     def test_translates_provider_http_errors(self):
         error_bodies = (
-            (b'{"detail":"quota reached"}', "quota reached"),
-            (b'{"message":"provider failure"}', "provider failure"),
-            (b'{"detail":{"message":"nested failure"}}', "nested failure"),
-            (b'[]', r"\[\]"),
-            (b"not json", "not json"),
+            ({"detail": "quota reached"}, "quota reached"),
+            ({"message": "provider failure"}, "provider failure"),
+            ({"detail": {"message": "nested failure"}}, "nested failure"),
+            ([], r"\[\]"),
+            ("not json", "not json"),
         )
 
         for body, expected_message in error_bodies:
             with self.subTest(body=body):
-                error = HTTPError("https://example.test", 429, "Too Many Requests", {}, BytesIO(body))
-                try:
-                    with patch("eleven.urlopen", side_effect=error):
-                        with self.assertRaisesRegex(SongGenerationError, expected_message) as raised:
-                            generate_song("A small song.", "pop", "happy", api_key="test-key")
-                finally:
-                    error.close()
+                error = ApiError(headers={}, status_code=429, body=body)
+                with patch("eleven.ElevenLabs") as mocked_client:
+                    mocked_client.return_value.music.stream.side_effect = error
+                    with self.assertRaisesRegex(SongGenerationError, expected_message) as raised:
+                        generate_song("A small song.", "pop", "happy", api_key="test-key")
 
                 self.assertEqual(raised.exception.status, 502)
 
     def test_translates_connection_errors(self):
-        with patch("eleven.urlopen", side_effect=URLError("network is unavailable")):
+        with patch("eleven.ElevenLabs") as mocked_client:
+            mocked_client.return_value.music.stream.side_effect = httpx.ConnectError("network is unavailable")
             with self.assertRaisesRegex(SongGenerationError, "Could not connect.*network is unavailable") as raised:
                 generate_song("A small song.", "pop", "happy", api_key="test-key")
 
         self.assertEqual(raised.exception.status, 502)
 
-    def test_rejects_empty_or_non_audio_provider_responses(self):
-        for response, message in (
-            (FakeResponse(audio=b""), "empty audio file"),
-            (FakeResponse(content_type="application/json"), "unexpected response"),
-        ):
-            with self.subTest(message=message), patch("eleven.urlopen", return_value=response):
-                with self.assertRaisesRegex(SongGenerationError, message) as raised:
-                    generate_song("A small song.", "pop", "happy", api_key="test-key")
+    def test_rejects_empty_provider_response(self):
+        with patch("eleven.ElevenLabs") as mocked_client:
+            mocked_client.return_value.music.stream.return_value = iter(())
+            with self.assertRaisesRegex(SongGenerationError, "empty audio file") as raised:
+                generate_song("A small song.", "pop", "happy", api_key="test-key")
 
-            self.assertEqual(raised.exception.status, 502)
+        self.assertEqual(raised.exception.status, 502)
 
     def test_main_uses_configured_port(self):
         with patch.dict(os.environ, {"PORT": "8123"}), patch(

@@ -1,11 +1,12 @@
 import json
 import math
 import os
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+
+import httpx
+from elevenlabs.client import ElevenLabs
+from elevenlabs.core.api_error import ApiError
 
 
-API_URL = "https://api.elevenlabs.io/v1/music/stream?output_format=mp3_44100_128"
 MAX_LYRICS_LENGTH = 2000
 GENRES = {
     "pop": "catchy pop",
@@ -29,6 +30,23 @@ class SongGenerationError(Exception):
     def __init__(self, message: str, status: int = 400) -> None:
         super().__init__(message)
         self.status = status
+
+
+def _provider_error_message(body) -> str:
+    if isinstance(body, bytes):
+        body = body.decode("utf-8", errors="replace")
+    if isinstance(body, str):
+        try:
+            body = json.loads(body)
+        except json.JSONDecodeError:
+            return body
+
+    details = body
+    if isinstance(body, dict):
+        details = body.get("detail", body.get("message", body))
+        if isinstance(details, dict):
+            details = details.get("message", str(details))
+    return str(details)
 
 
 def build_composition_plan(lyrics: str, genre: str, mood: str) -> dict:
@@ -62,34 +80,25 @@ def generate_song(lyrics: str, genre: str, mood: str, api_key: str | None = None
             status=503,
         )
 
-    request = Request(
-        API_URL,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"xi-api-key": api_key, "Content-Type": "application/json", "Accept": "audio/mpeg"},
-        method="POST",
-    )
+    client = ElevenLabs(api_key=api_key)
     try:
-        with urlopen(request, timeout=300) as response:
-            audio = response.read()
-            content_type = response.headers.get("Content-Type", "audio/mpeg").split(";", 1)[0]
-    except HTTPError as error:
-        details = error.read().decode("utf-8", errors="replace")
-        try:
-            response_body = json.loads(details)
-            details = response_body.get("detail", response_body.get("message", details))
-            if isinstance(details, dict):
-                details = details.get("message", str(details))
-        except (json.JSONDecodeError, AttributeError):
-            pass
+        audio = b"".join(
+            client.music.stream(
+                composition_plan=payload["composition_plan"],
+                model_id=payload["model_id"],
+                output_format="mp3_44100_128",
+                request_options={"timeout_in_seconds": 300},
+            )
+        )
+    except ApiError as error:
+        details = _provider_error_message(error.body)
         raise SongGenerationError(f"ElevenLabs could not make this song: {details}", status=502) from error
-    except URLError as error:
-        raise SongGenerationError(f"Could not connect to ElevenLabs: {error.reason}", status=502) from error
+    except httpx.RequestError as error:
+        raise SongGenerationError(f"Could not connect to ElevenLabs: {error}", status=502) from error
 
     if not audio:
         raise SongGenerationError("ElevenLabs returned an empty audio file. Try again.", status=502)
-    if not content_type.startswith("audio/"):
-        raise SongGenerationError("ElevenLabs returned an unexpected response instead of audio.", status=502)
-    return audio, content_type
+    return audio, "audio/mpeg"
 
 
 def main() -> None:

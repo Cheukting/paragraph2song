@@ -27,7 +27,7 @@ uv run eleven
 
 3. Open <http://127.0.0.1:8000>.
 
-The app is served by Django and uses ElevenLabs' `POST /v1/music/stream` endpoint with a `music_v2_5` composition plan. The paragraph is included as the verse lyrics. The API key stays on the server and is never sent to the browser. Set `PORT` to change the local server port. Generated audio is kept in local memory for up to one hour so it can be played or downloaded. Generation requires an active ElevenLabs account with music API access and may use account credits.
+The app is served by Django and uses the official ElevenLabs Python SDK to call its `POST /v1/music/stream` endpoint with a `music_v2_5` composition plan. The paragraph is included as the verse lyrics. The API key stays on the server and is never sent to the browser. Set `PORT` to change the local server port. Generated audio is kept in local memory for up to one hour so it can be played or downloaded. Generation requires an active ElevenLabs account with music API access and may use account credits.
 
 ## Run tests
 
